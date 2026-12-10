@@ -1,0 +1,3 @@
+com/ingsis/grupo10/printscript/printscript/dto/LintResultDTO.kt
+com/ingsis/grupo10/printscript/printscript/dto/LintErrorDTO.kt
+com/ingsis/grupo10/printscript/printscript/dto/RuntimeErrorDTO.kt
