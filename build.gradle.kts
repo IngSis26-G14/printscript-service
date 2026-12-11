@@ -7,7 +7,32 @@ plugins {
 group = "com.snippetsearcher"
 version = "0.0.1-SNAPSHOT"
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+
+    maven {
+        name = "GitHubPackages"
+
+        url = uri(
+            "https://maven.pkg.github.com/ingsis26-g14/printScript"
+        )
+
+        credentials {
+            username = providers.gradleProperty("gpr.user")
+                .orElse(providers.environmentVariable("GITHUB_ACTOR"))
+                .orNull
+
+            password = providers.gradleProperty("gpr.key")
+                .orElse(providers.environmentVariable("GITHUB_TOKEN"))
+                .orNull
+        }
+
+        content {
+            includeGroup("io.github.ingsis26-g14")
+        }
+    }
+}
+val printScriptVersion = "1.1.4"
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -16,6 +41,14 @@ dependencies {
     implementation("tools.jackson.module:jackson-module-kotlin")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    implementation("io.github.ingsis26-g14:printscript-common:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-api:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-lexer:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-parser:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-validator:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-interpreter:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-formatter:${printScriptVersion}")
+    implementation("io.github.ingsis26-g14:printscript-linter:${printScriptVersion}")
 }
 kotlin { compilerOptions { freeCompilerArgs.addAll("-Xjsr305=strict", "-Xannotation-default-target=param-property") } }
 tasks.withType<Test> { useJUnitPlatform() }
