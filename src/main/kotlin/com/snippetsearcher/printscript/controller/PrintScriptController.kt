@@ -11,12 +11,19 @@ import org.springframework.web.bind.annotation.RestController
 import com.snippetsearcher.printscript.printscript.dto.ExecutionRequest
 import com.snippetsearcher.printscript.printscript.dto.ExecutionResponse
 import com.snippetsearcher.printscript.printscript.service.PrintScriptExecutionService
+import com.snippetsearcher.printscript.printscript.dto.CodeAnalysisRequest
+import com.snippetsearcher.printscript.printscript.dto.FormatResponse
+import com.snippetsearcher.printscript.printscript.dto.LintResponse
+import com.snippetsearcher.printscript.printscript.service.PrintScriptFormattingService
+import com.snippetsearcher.printscript.printscript.service.PrintScriptLintingService
 
 @RestController
 @RequestMapping("/api/printscript")
 class PrintScriptController(
     private val validationService: PrintScriptValidationService,
     private val executionService: PrintScriptExecutionService,
+    private val formattingService: PrintScriptFormattingService,
+    private val lintingService: PrintScriptLintingService,
 
     ) {
 
@@ -37,5 +44,21 @@ class PrintScriptController(
     ): ExecutionResponse {
 
         return executionService.execute(request)
+    }
+
+    @PostMapping("/format")
+    fun format(
+        @Valid @RequestBody request: CodeAnalysisRequest,
+    ): FormatResponse {
+
+        return formattingService.format(request)
+    }
+
+    @PostMapping("/lint")
+    fun lint(
+        @Valid @RequestBody request: CodeAnalysisRequest,
+    ): LintResponse {
+
+        return lintingService.lint(request)
     }
 }
