@@ -50,8 +50,9 @@ class PrintScriptExecutionService(
             }
         }
 
-        val input = ListInputReader(request.inputs)
+        // readInput prompts are kept out of the output (see CollectingOutputWriter)
         val output = CollectingOutputWriter()
+        val input = ListInputReader(request.inputs, onRead = output::markLastAsPrompt)
         val environment = IsolatedEnvReader()
 
         // 3. Prepare diagnostic reporter
