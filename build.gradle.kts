@@ -32,7 +32,7 @@ repositories {
         }
     }
 }
-val printScriptVersion = "1.1.4"
+val printScriptVersion = "1.1.5"
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-websocket")

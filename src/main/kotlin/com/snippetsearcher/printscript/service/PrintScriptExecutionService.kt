@@ -38,10 +38,7 @@ class PrintScriptExecutionService(
 
         val output = CollectingOutputWriter()
 
-        val input = ListInputReader(
-            request.inputs,
-            onRead = output::markLastAsPrompt,
-        )
+        val input = ListInputReader(request.inputs)
 
         val result = executeProgram(
             content = request.content,

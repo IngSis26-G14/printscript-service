@@ -67,7 +67,7 @@ class InteractiveExecutionIOTest {
         try {
             assertFalse(io.submitInput(1, "x"))
             val future = executor.submit<String> {
-                io.output.write(sequenceOf(""))
+                io.output.writePrompt("")
                 io.input.read().joinToString("")
             }
             val prompt = collectUntil(io, InteractiveEventType.INPUT_REQUIRED).single()
@@ -86,7 +86,7 @@ class InteractiveExecutionIOTest {
     @Test
     fun `input timeout emits exactly one terminal event`() {
         val io = InteractiveExecutionIO(inputTimeoutMillis = 50)
-        io.output.write(sequenceOf("Input?"))
+        io.output.writePrompt("Input?")
         assertThrows(InteractiveExecutionStopped::class.java) { io.input.read() }
         assertEquals(
             listOf(InteractiveEventType.INPUT_REQUIRED, InteractiveEventType.TIMED_OUT),
@@ -103,7 +103,7 @@ class InteractiveExecutionIOTest {
         val executor = Executors.newSingleThreadExecutor()
         try {
             val future = executor.submit<Boolean> {
-                io.output.write(sequenceOf("Input?"))
+                io.output.writePrompt("Input?")
                 try {
                     io.input.read()
                     false
@@ -134,14 +134,26 @@ class InteractiveExecutionIOTest {
     @Test
     fun `event limit is cumulative even when events are drained`() {
         val io = InteractiveExecutionIO(maxEvents = 1)
-        io.output.write(sequenceOf("one", "two"))
-        assertEquals("one", io.drainEvents().single().text)
-        assertThrows(InteractiveExecutionStopped::class.java) { io.output.write(sequenceOf("three")) }
-        assertEquals(InteractiveEventType.FAILED, io.drainEvents().single().type)
+
+        io.output.write(sequenceOf("one"))
+
+        assertEquals(
+            "one",
+            io.drainEvents().single().text,
+        )
+
+        assertThrows(InteractiveExecutionStopped::class.java) {
+            io.output.write(sequenceOf("two"))
+        }
+
+        assertEquals(
+            InteractiveEventType.FAILED,
+            io.drainEvents().single().type,
+        )
     }
 
     @Test
-    fun `normal completion flushes final output and cannot be repeated`() {
+    fun `normal completion preserves emitted output and cannot be repeated`() {
         val io = InteractiveExecutionIO()
         io.output.write(sequenceOf("last"))
         io.finish(ProgramExecutionResult(true, emptyList()))
@@ -173,5 +185,88 @@ class InteractiveExecutionIOTest {
                 ) }) error("Unexpected terminal events: $result")
         }
         error("Did not receive $type: $result")
+    }
+
+    @Test
+    fun `output is available immediately before completion`() {
+        val io = InteractiveExecutionIO()
+
+        io.output.write(sequenceOf("Hello"))
+
+        val event = io.drainEvents().single()
+
+        assertEquals(InteractiveEventType.OUTPUT, event.type)
+        assertEquals("Hello", event.text)
+        assertFalse(io.isTerminal())
+
+        io.cancel()
+    }
+
+    @Test
+    fun `several outputs are immediately available in order`() {
+        val io = InteractiveExecutionIO()
+
+        io.output.write(sequenceOf("one", "two", "three"))
+
+        val events = io.drainEvents()
+
+        assertEquals(
+            listOf("one", "two", "three"),
+            events.map { it.text },
+        )
+
+        assertTrue(
+            events.all { it.type == InteractiveEventType.OUTPUT }
+        )
+
+        io.cancel()
+    }
+
+    @Test
+    fun `cancellation preserves already emitted output`() {
+        val io = InteractiveExecutionIO()
+
+        io.output.write(sequenceOf("Before cancellation"))
+        io.cancel()
+
+        val events = io.drainEvents()
+
+        assertEquals(
+            listOf(
+                InteractiveEventType.OUTPUT,
+                InteractiveEventType.CANCELLED,
+            ),
+            events.map { it.type },
+        )
+
+        assertEquals("Before cancellation", events.first().text)
+    }
+
+    @Test
+    fun `prompt respects output character limit`() {
+        val io = InteractiveExecutionIO(
+            maxOutputCharacters = 4,
+        )
+
+        assertThrows(InteractiveExecutionStopped::class.java) {
+            io.output.writePrompt("12345")
+        }
+
+        assertEquals(
+            InteractiveEventType.FAILED,
+            io.drainEvents().single().type,
+        )
+    }
+
+    @Test
+    fun `prompt is not emitted as ordinary output`() {
+        val io = InteractiveExecutionIO()
+
+        io.output.writePrompt("Name?")
+
+        assertTrue(io.drainEvents().isEmpty())
+        assertFalse(io.submitInput(1, "Ada"))
+
+        io.cancel()
     }
 }
