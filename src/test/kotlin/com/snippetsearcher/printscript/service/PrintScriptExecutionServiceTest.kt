@@ -63,4 +63,23 @@ class PrintScriptExecutionServiceTest {
         assertEquals(emptyList<String>(), result.output)
         assertEquals("runtime", result.errors.single().rule)
     }
+
+    @Test
+    fun `missing input preserves previous println output`() {
+        val result = run(
+            """
+        println("Before input");
+        let name: string = readInput("Name?");
+        println(name);
+        """.trimIndent(),
+        )
+
+        assertFalse(result.success)
+        assertEquals(
+            listOf("Before input"),
+            result.output,
+        )
+
+        assertEquals("runtime", result.errors.single().rule)
+    }
 }
