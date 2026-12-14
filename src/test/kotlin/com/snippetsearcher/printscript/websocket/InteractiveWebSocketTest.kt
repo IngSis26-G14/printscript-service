@@ -113,8 +113,11 @@ class InteractiveWebSocketTest {
             val field = InteractiveWebSocketHandler::class.java.getDeclaredField("connections").apply { isAccessible = true }
             val connections = field.get(handler) as java.util.concurrent.ConcurrentHashMap<*, *>
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (connections.isNotEmpty() && System.nanoTime() < deadline) Thread.onSpinWait()
-            assertTrue(connections.isEmpty())
+            val state = connections["race-socket"]!!
+            val closedField = state.javaClass.getDeclaredField("closed").apply { isAccessible = true }
+            val closed = closedField.get(state) as java.util.concurrent.atomic.AtomicBoolean
+            while (!closed.get() && System.nanoTime() < deadline) Thread.onSpinWait()
+            assertTrue(closed.get())
             release.countDown()
             closer.get(5, TimeUnit.SECONDS)
             startCall.get(5, TimeUnit.SECONDS)
@@ -124,6 +127,36 @@ class InteractiveWebSocketTest {
             caller.shutdownNow()
             handler.shutdown()
         }
+    }
+
+    @Test fun startDeadlineIsCancelledAfterStartAndCleanup() {
+        val handler = InteractiveWebSocketHandler(manager, mapper, 1, 10_000)
+        val socket = Mockito.mock(WebSocketSession::class.java)
+        Mockito.`when`(socket.id).thenReturn("deadline-socket")
+        try {
+            handler.afterConnectionEstablished(socket)
+            val timersField = InteractiveWebSocketHandler::class.java.getDeclaredField("timers").apply { isAccessible = true }
+            val timers = timersField.get(handler) as java.util.concurrent.ScheduledThreadPoolExecutor
+            assertEquals(1, timers.queue.size)
+            handler.handleMessage(socket, TextMessage("""{"type":"START","version":"1.1","content":${json(code)}}"""))
+            assertEquals(0, timers.queue.size)
+            handler.afterConnectionClosed(socket, CloseStatus.NORMAL)
+            awaitIdle()
+        } finally { handler.shutdown() }
+    }
+
+    @Test fun rejectedPumpCancelsExecution() {
+        val handler = InteractiveWebSocketHandler(manager, mapper, 1, 10_000)
+        val socket = Mockito.mock(WebSocketSession::class.java)
+        Mockito.`when`(socket.id).thenReturn("rejected-pump")
+        try {
+            handler.afterConnectionEstablished(socket)
+            val field = InteractiveWebSocketHandler::class.java.getDeclaredField("pumps").apply { isAccessible = true }
+            (field.get(handler) as java.util.concurrent.ThreadPoolExecutor).shutdownNow()
+            handler.handleMessage(socket, TextMessage("""{"type":"START","version":"1.1","content":${json(code)}}"""))
+            awaitIdle()
+            Mockito.verify(socket).close()
+        } finally { handler.shutdown() }
     }
 
 }

@@ -17,6 +17,9 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ScheduledFuture
+import org.springframework.web.socket.adapter.standard.StandardWebSocketSession
+import org.apache.tomcat.websocket.Constants
 
 @Component
 @ConditionalOnProperty(name = ["app.execution.websocket.enabled"], havingValue = "true")
@@ -32,6 +35,8 @@ class InteractiveWebSocketHandler(
         @Volatile var execution: InteractiveExecutionSession? = null
         val writeLock = Any()
         val stateLock = Any()
+        var startDeadline: ScheduledFuture<*>? = null
+        var pumpScheduled = false
     }
     private val connections = ConcurrentHashMap<String, Connection>()
     private val gate = Any()
@@ -40,12 +45,26 @@ class InteractiveWebSocketHandler(
 
     override fun afterConnectionEstablished(session: WebSocketSession) {
         session.textMessageSizeLimit = 1024 * 1024
+        (session as? StandardWebSocketSession)?.nativeSession?.userProperties?.apply {
+            put(Constants.BLOCKING_SEND_TIMEOUT_PROPERTY, 5_000L)
+            put(Constants.SESSION_CLOSE_TIMEOUT_PROPERTY, 5_000L)
+        }
         val connection = Connection(session)
         synchronized(gate) {
             if (connections.size >= maxConnections) { session.close(CloseStatus.SERVICE_OVERLOAD); return }
             connections[session.id] = connection
         }
-        timers.schedule({ if (connection.execution == null) cleanup(connection) }, startTimeoutMs, TimeUnit.MILLISECONDS)
+        synchronized(connection.stateLock) {
+            if (!connection.closed.get()) {
+                try {
+                    connection.startDeadline = timers.schedule({
+                        synchronized(connection.stateLock) {
+                            if (connection.execution == null) cleanup(connection)
+                        }
+                    }, startTimeoutMs, TimeUnit.MILLISECONDS)
+                } catch (failure: RuntimeException) { cleanup(connection) }
+            }
+        }
     }
 
     override fun handleTextMessage(session: WebSocketSession, message: TextMessage) {
@@ -63,8 +82,10 @@ class InteractiveWebSocketHandler(
                         if (connection.closed.get() || connection.execution != null) throw IllegalArgumentException()
                         val execution = manager.start(content, version)
                         connection.execution = execution
-                        try { pumps.execute { pump(connection, execution) } }
-                        catch (failure: RuntimeException) { cleanup(connection); throw failure }
+                        connection.startDeadline?.cancel(false)
+                        connection.startDeadline = null
+                        try { connection.pumpScheduled = true; pumps.execute { pump(connection, execution) } }
+                        catch (failure: RuntimeException) { connection.pumpScheduled = false; cleanup(connection); throw failure }
                     }
                 }
                 "INPUT" -> {
@@ -90,13 +111,20 @@ class InteractiveWebSocketHandler(
                 }
             }
         } catch (_: Exception) { cleanup(connection) }
+        finally { connections.remove(connection.socket.id, connection); runCatching { connection.socket.close() } }
     }
 
     private fun cleanup(connection: Connection) {
         if (!connection.closed.compareAndSet(false, true)) return
-        connections.remove(connection.socket.id, connection)
-        synchronized(connection.stateLock) { connection.execution?.cancel() }
-        synchronized(connection.writeLock) { runCatching { connection.socket.close() } }
+        synchronized(connection.stateLock) {
+            connection.startDeadline?.cancel(false)
+            connection.startDeadline = null
+            connection.execution?.cancel()
+            if (!connection.pumpScheduled) {
+                connections.remove(connection.socket.id, connection)
+                runCatching { connection.socket.close() }
+            }
+        }
     }
 
     override fun afterConnectionClosed(session: WebSocketSession, status: CloseStatus) { connections[session.id]?.let(::cleanup) }
