@@ -10,6 +10,7 @@ import com.snippetsearcher.printscript.printscript.execution.MissingInputExcepti
 import common.error.ErrorFlag
 import common.error.onError
 import common.io.reader.input.InputReader
+import common.io.writer.OutputWriter
 import common.io.reporter.DiagnosticReporter
 import common.model.diagnostic.Diagnostic
 import common.model.diagnostic.severity.Error
@@ -18,44 +19,71 @@ import lexer.PrintScriptLexer
 import parser.PrintScriptParser
 import org.springframework.stereotype.Service
 
+data class ProgramExecutionResult(
+    val success: Boolean,
+    val errors: List<ValidationError>,
+)
+
 @Service
 class PrintScriptExecutionService(
     private val validationService: PrintScriptValidationService,
 ) {
 
+    // Existing batch execution contract.
+    // Used by manual execution and automated tests.
+
     fun execute(
         request: ExecutionRequest,
     ): ExecutionResponse {
 
-        // 1. Validate source code before execution
-        val validation = validationService.validate(
+        val output = CollectingOutputWriter()
+
+        val input = ListInputReader(
+            request.inputs,
+            onRead = output::markLastAsPrompt,
+        )
+
+        val result = executeProgram(
             content = request.content,
             version = request.version,
+            input = input,
+            output = output,
+        )
+
+        return ExecutionResponse(
+            success = result.success,
+            output = output.getOutput(),
+            errors = result.errors,
+        )
+    }
+
+    // Shared execution engine.
+    // Independent of the input and output transport.
+
+    fun executeProgram(
+        content: String,
+        version: String,
+        input: InputReader,
+        output: OutputWriter,
+    ): ProgramExecutionResult {
+
+        val validation = validationService.validate(
+            content = content,
+            version = version,
         )
 
         if (!validation.valid) {
-            return ExecutionResponse(
+
+            return ProgramExecutionResult(
                 success = false,
-                output = emptyList(),
                 errors = validation.errors,
             )
         }
 
-        // 2. Prepare execution state
         val errors = mutableListOf<ValidationError>()
 
-        val source = object : InputReader {
-            override fun read(): Sequence<Char> {
-                return request.content.asSequence()
-            }
-        }
-
-        // readInput prompts are kept out of the output (see CollectingOutputWriter)
-        val output = CollectingOutputWriter()
-        val input = ListInputReader(request.inputs, onRead = output::markLastAsPrompt)
         val environment = IsolatedEnvReader()
 
-        // 3. Prepare diagnostic reporter
         val reporter = object : DiagnosticReporter {
 
             override fun report(diagnostic: Diagnostic) {
@@ -74,7 +102,6 @@ class PrintScriptExecutionService(
             }
         }
 
-        // 4. Create the language components
         val lexer = PrintScriptLexer()
         val parser = PrintScriptParser()
         val interpreter = DefaultPrintScriptInterpreter()
@@ -83,27 +110,23 @@ class PrintScriptExecutionService(
 
         try {
 
-            // 5. Lexical analysis
             val tokens = lexer
-                .lex(request.version, source.read())
+                .lex(version, content.asSequence())
                 .onError(reporter, flag)
 
-            // 6. Syntactic analysis
             val nodes = parser
-                .parse(request.version, tokens)
+                .parse(version, tokens)
                 .takeWhile { !flag.hasError }
                 .onError(reporter, flag)
 
-            // 7. Execute the program
             val diagnostics = interpreter.interpret(
-                version = request.version,
+                version = version,
                 nodes = nodes.takeWhile { !flag.hasError },
                 input = input,
                 output = output,
                 env = environment,
             )
 
-            // 8. Consume execution results
             diagnostics.forEach(reporter::report)
 
         } catch (ex: MissingInputException) {
@@ -119,10 +142,8 @@ class PrintScriptExecutionService(
             )
         }
 
-        // 9. Build response
-        return ExecutionResponse(
+        return ProgramExecutionResult(
             success = errors.isEmpty() && !flag.hasError,
-            output = output.getOutput(),
             errors = errors.toList(),
         )
     }
