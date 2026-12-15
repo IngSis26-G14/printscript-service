@@ -33,3 +33,11 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify coverage report
+        run: test -s build/reports/jacoco/test/jacocoTestReport.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: build/reports/jacoco/test/
+          if-no-files-found: error

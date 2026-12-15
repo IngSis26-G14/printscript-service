@@ -1,4 +1,5 @@
 plugins {
+    jacoco
     kotlin("jvm") version "2.3.21"
     kotlin("plugin.spring") version "2.3.21"
     id("org.springframework.boot") version "4.1.3"
@@ -60,4 +61,30 @@ tasks.processResources {
     filesMatching("printscript-engine.properties") {
         expand(mapOf("printScriptVersion" to printScriptVersion))
     }
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
+tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.test)
+    violationRules {
+        rule {
+            // Detect an empty coverage run without inventing a course percentage.
+            limit {
+                counter = "LINE"
+                value = "COVEREDCOUNT"
+                minimum = "1".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.check {
+    dependsOn(tasks.jacocoTestReport, tasks.jacocoTestCoverageVerification)
 }
