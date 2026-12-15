@@ -4,6 +4,8 @@ import com.snippetsearcher.printscript.printscript.dto.ValidationRequest
 import com.snippetsearcher.printscript.printscript.dto.ValidationResponse
 import com.snippetsearcher.printscript.printscript.service.PrintScriptValidationService
 import jakarta.validation.Valid
+import com.snippetsearcher.printscript.service.EngineVersion
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -24,18 +26,23 @@ class PrintScriptController(
     private val executionService: PrintScriptExecutionService,
     private val formattingService: PrintScriptFormattingService,
     private val lintingService: PrintScriptLintingService,
+    private val engineVersion: EngineVersion,
 
     ) {
 
     @PostMapping("/validate")
     fun validate(
         @Valid @RequestBody request: ValidationRequest,
-    ): ValidationResponse {
+    ): ResponseEntity<ValidationResponse> {
 
-        return validationService.validate(
+        val result = validationService.validate(
             content = request.content,
             version = request.version,
         )
+
+        return ResponseEntity.ok()
+            .header("X-PrintScript-Engine-Version", engineVersion.value)
+            .body(result)
     }
 
     @PostMapping("/execute")
